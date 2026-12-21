@@ -33,26 +33,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Generate Release Keystore
-        run: |
-          keytool -genkeypair \
-            -v \
-            -keystore release-keystore.jks \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -alias ugoki2d \
-            -storepass ugoki2d_release \
-            -keypass ugoki2d_release \
-            -dname "CN=Ugoki2D, OU=Dev, O=Ugoki2D, L=Osaka, ST=Osaka, C=JP"
-
-      - name: Build Signed Release APK
-        env:
-          KEYSTORE_FILE: release-keystore.jks
-          KEYSTORE_PASSWORD: ugoki2d_release
-          KEY_ALIAS: ugoki2d
-          KEY_PASSWORD: ugoki2d_release
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Build APK
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Get version from tag
         id: version
@@ -67,7 +49,7 @@ jobs:
           echo "=== All outputs ==="
           find app/build/outputs -type f 2>/dev/null || echo "No outputs"
           
-          APK_FILE=$(find app/build/outputs -name "*.apk" -type f | head -1)
+          APK_FILE=$(find app/build/outputs -name "*.apk" -type f -print | sort | head -1)
           if [ -z "$APK_FILE" ]; then
             echo "ERROR: No APK file found!"
             exit 1
