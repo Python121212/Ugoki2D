@@ -24,16 +24,16 @@ class ParameterSystem(
     val parameters = mutableListOf<UgokiParameter>()
 
     // Preset VTuber parameters
-    val paramAngleX = addParam("angle_x", "Angle X", -30f, 30f, 0f)
-    val paramAngleY = addParam("angle_y", "Angle Y", -30f, 30f, 0f)
-    val paramAngleZ = addParam("angle_z", "Angle Z", -30f, 30f, 0f)
-    val paramEyeLOpen = addParam("eye_l_open", "Eye L", 0f, 1f, 1f)
-    val paramEyeROpen = addParam("eye_r_open", "Eye R", 0f, 1f, 1f)
-    val paramEyeBallX = addParam("eye_ball_x", "Eye X", -1f, 1f, 0f)
-    val paramEyeBallY = addParam("eye_ball_y", "Eye Y", -1f, 1f, 0f)
-    val paramMouthOpen = addParam("mouth_open", "Mouth", 0f, 1f, 0f)
-    val paramMouthForm = addParam("mouth_form", "Smile", -1f, 1f, 0f)
-    val paramBrowHeight = addParam("brow_height", "Brow", -1f, 1f, 0f)
+    val paramAngleX = addParam("angle_x", "角度X", -30f, 30f, 0f)
+    val paramAngleY = addParam("angle_y", "角度Y", -30f, 30f, 0f)
+    val paramAngleZ = addParam("angle_z", "角度Z", -30f, 30f, 0f)
+    val paramEyeLOpen = addParam("eye_l_open", "左目", 0f, 1f, 1f)
+    val paramEyeROpen = addParam("eye_r_open", "右目", 0f, 1f, 1f)
+    val paramEyeBallX = addParam("eye_ball_x", "視線X", -1f, 1f, 0f)
+    val paramEyeBallY = addParam("eye_ball_y", "視線Y", -1f, 1f, 0f)
+    val paramMouthOpen = addParam("mouth_open", "口開", 0f, 1f, 0f)
+    val paramMouthForm = addParam("mouth_form", "口角", -1f, 1f, 0f)
+    val paramBrowHeight = addParam("brow_height", "眉", -1f, 1f, 0f)
 
     private fun addParam(id: String, name: String, min: Float, max: Float, default: Float): UgokiParameter {
         val param = UgokiParameter(id, name, min, max, default)

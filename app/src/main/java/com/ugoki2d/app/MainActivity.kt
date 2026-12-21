@@ -22,10 +22,18 @@ class MainActivity : Activity() {
     private lateinit var glSurfaceView: UgokiGLSurfaceView
     private lateinit var renderer: UgokiGLRenderer
 
-    // UI elements
     private lateinit var paramPanel: LinearLayout
     private lateinit var editButtons: LinearLayout
-    private var isParamMode = false
+    private lateinit var timelinePanel: LinearLayout
+    private lateinit var timeLabel: TextView
+    private lateinit var timelineSeekBar: SeekBar
+
+    private var currentMode = Mode.EDIT
+
+    private val seekBars = mutableMapOf<String, SeekBar>()
+    private val valueLabels = mutableMapOf<String, TextView>()
+
+    private enum class Mode { EDIT, PARAM, ANIM }
 
     companion object {
         private const val REQUEST_IMAGE_PICK = 1001
@@ -33,19 +41,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val rootLayout = FrameLayout(this)
-
-        // OpenGL surface
         glSurfaceView = UgokiGLSurfaceView(this)
         renderer = glSurfaceView.getUgokiRenderer()
         rootLayout.addView(glSurfaceView)
-
-        // Overlay UI
         rootLayout.addView(createOverlayUI())
-
         setContentView(rootLayout)
     }
 
@@ -54,267 +56,374 @@ class MainActivity : Activity() {
         val dp = { v: Int -> dpToPx(v) }
 
         // === Top bar ===
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.argb(200, 26, 26, 46))
-            }
-        }
-
-        val title = TextView(this).apply {
-            text = "Ugoki2D  Phase 3"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        topBar.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-        // Mode switcher: Edit / Param
-        val btnMode = TextView(this).apply {
-            text = "EDIT"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(16), dp(6), dp(16), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.argb(230, 98, 0, 238))
-            }
-            gravity = Gravity.CENTER
-            setOnClickListener {
-                isParamMode = !isParamMode
-                if (isParamMode) {
-                    text = "PARAM"
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        setColor(Color.argb(230, 3, 218, 197))
-                    }
-                    renderer.setEditMode(false)
-                    paramPanel.visibility = View.VISIBLE
-                    editButtons.visibility = View.GONE
-                } else {
-                    text = "EDIT"
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        setColor(Color.argb(230, 98, 0, 238))
-                    }
-                    renderer.setEditMode(true)
-                    paramPanel.visibility = View.GONE
-                    editButtons.visibility = View.VISIBLE
-                }
-            }
-        }
-        topBar.addView(btnMode)
-
+        val topBar = createTopBar()
         overlay.addView(topBar, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(dp(12), dp(8), dp(12), 0) })
+        ).apply { setMargins(dp(8), dp(8), dp(8), 0) })
 
-        // === Bottom-left: Param sliders panel ===
+        // === Bottom-left: Param panel ===
         paramPanel = createParamPanel()
         paramPanel.visibility = View.GONE
-        val paramLp = FrameLayout.LayoutParams(
-            dp(280),
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.START
-            setMargins(dp(12), 0, 0, dp(12))
-        }
-        // Limit max height
-        paramLp.height = dp(350)
-        overlay.addView(paramPanel, paramLp)
+        overlay.addView(paramPanel, FrameLayout.LayoutParams(
+            dp(260), dp(340)
+        ).apply { gravity = Gravity.BOTTOM or Gravity.START; setMargins(dp(8), 0, 0, dp(70)) })
 
-        // === Bottom-right: Edit mode buttons ===
-        editButtons = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, dp(16), dp(16))
-        }
-
-        val btnImage = createRoundButton("Image", Color.argb(230, 3, 218, 197)) {
-            openImagePicker()
-        }
-        editButtons.addView(btnImage)
-        editButtons.addView(spacer(dp(8)))
-
-        val btnEdit = createToggleButton("Edit", true) { on ->
-            renderer.setEditMode(on)
-        }
-        editButtons.addView(btnEdit)
-        editButtons.addView(spacer(dp(8)))
-
-        val btnGrid = createToggleButton("Grid", true) { on ->
-            renderer.setGridVisible(on)
-        }
-        editButtons.addView(btnGrid)
-
+        // === Bottom-right: Edit buttons ===
+        editButtons = createEditButtons()
         overlay.addView(editButtons, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.BOTTOM or Gravity.END })
+        ).apply { gravity = Gravity.BOTTOM or Gravity.END; setMargins(0, 0, dp(8), dp(70)) })
+
+        // === Bottom: Timeline panel ===
+        timelinePanel = createTimelinePanel()
+        timelinePanel.visibility = View.GONE
+        overlay.addView(timelinePanel, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.BOTTOM; setMargins(dp(8), 0, dp(8), dp(8)) })
 
         return overlay
     }
 
-    private fun createParamPanel(): LinearLayout {
+    // ============================================================
+    // Top bar with mode switcher
+    // ============================================================
+    private fun createTopBar(): View {
+        val dp = { v: Int -> dpToPx(v) }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.argb(210, 22, 22, 42))
+            }
+        }
+
+        val title = TextView(this).apply {
+            text = "Ugoki2D"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        bar.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        // Mode buttons
+        val modes = listOf(
+            Triple("編集", Mode.EDIT, Color.argb(230, 98, 0, 238)),
+            Triple("パラメータ", Mode.PARAM, Color.argb(230, 3, 180, 160)),
+            Triple("アニメ", Mode.ANIM, Color.argb(230, 220, 120, 0))
+        )
+
+        val modeButtons = mutableListOf<TextView>()
+
+        for ((label, mode, activeColor) in modes) {
+            val btn = TextView(this).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(14), dp(5), dp(14), dp(5))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(if (mode == currentMode) activeColor else Color.argb(120, 80, 80, 100))
+                }
+                gravity = Gravity.CENTER
+                setOnClickListener { switchMode(mode) }
+            }
+            modeButtons.add(btn)
+            bar.addView(btn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(4), 0, 0, 0) })
+        }
+
+        // Store buttons for updating active state
+        this.modeButtons = modeButtons
+        this.modeButtonModes = modes.map { it.second }
+        this.modeButtonColors = modes.map { it.third }
+
+        return bar
+    }
+
+    private var modeButtons = mutableListOf<TextView>()
+    private var modeButtonModes = listOf<Mode>()
+    private var modeButtonColors = listOf<Int>()
+
+    private fun switchMode(mode: Mode) {
+        currentMode = mode
+        val dp = { v: Int -> dpToPx(v) }
+
+        // Update mode buttons
+        for (i in modeButtons.indices) {
+            val btn = modeButtons[i]
+            val m = modeButtonModes[i]
+            val c = modeButtonColors[i]
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(if (m == mode) c else Color.argb(120, 80, 80, 100))
+            }
+        }
+
+        // Toggle panels
+        paramPanel.visibility = if (mode == Mode.PARAM) View.VISIBLE else View.GONE
+        editButtons.visibility = if (mode == Mode.EDIT) View.VISIBLE else View.GONE
+        timelinePanel.visibility = if (mode == Mode.ANIM) View.VISIBLE else View.GONE
+
+        // Renderer mode
+        renderer.setEditMode(mode == Mode.EDIT)
+
+        // Stop animation when switching away
+        if (mode != Mode.ANIM) {
+            renderer.keyframeSystem.pause()
+        }
+    }
+
+    // ============================================================
+    // Edit mode buttons (right side)
+    // ============================================================
+    private fun createEditButtons(): View {
+        val dp = { v: Int -> dpToPx(v) }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val btnImage = makeButton("画像", Color.argb(230, 3, 218, 197)) {
+            openImagePicker()
+        }
+        container.addView(btnImage)
+        container.addView(spacer(dp(8)))
+
+        val btnGrid = makeToggle("グリッド", true) { on ->
+            renderer.setGridVisible(on)
+        }
+        container.addView(btnGrid)
+
+        return container
+    }
+
+    // ============================================================
+    // Parameter panel (left side)
+    // ============================================================
+    private fun createParamPanel(): View {
         val dp = { v: Int -> dpToPx(v) }
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(Color.argb(220, 20, 20, 40))
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(220, 22, 22, 42))
             }
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
 
         // Header
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(6))
-        }
-        val headerText = TextView(this).apply {
-            text = "Parameters"
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        header.addView(TextView(this).apply {
+            text = "パラメータ"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
-        }
-        header.addView(headerText, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        val btnReset = TextView(this).apply {
-            text = "Reset"
-            setTextColor(Color.argb(200, 255, 180, 180))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.argb(100, 255, 50, 50))
-            }
-            setOnClickListener {
-                renderer.parameterSystem.resetAll()
-                updateAllSliders()
-            }
-        }
-        header.addView(btnReset)
+        header.addView(makeSmallButton("リセット", Color.argb(100, 255, 50, 50)) {
+            renderer.parameterSystem.resetAll()
+            updateAllSliders()
+        })
         container.addView(header)
 
         // Scrollable parameter list
-        val scrollView = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = true
-        }
+        val scrollView = ScrollView(this)
+        val paramList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        val paramList = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        // Create a slider for each parameter
         for (param in renderer.parameterSystem.parameters) {
-            val row = createParamSlider(param)
-            paramList.addView(row)
+            paramList.addView(createParamSlider(param))
         }
 
         scrollView.addView(paramList)
         container.addView(scrollView, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0, 1f
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
         return container
     }
 
-    // Store seekbars for reset functionality
-    private val seekBars = mutableMapOf<String, SeekBar>()
-    private val valueLabels = mutableMapOf<String, TextView>()
-
     private fun createParamSlider(param: UgokiParameter): View {
         val dp = { v: Int -> dpToPx(v) }
-
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(2), 0, dp(2))
+            setPadding(0, dp(1), 0, dp(1))
         }
 
-        // Label + value row
-        val labelRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val label = TextView(this).apply {
+        val labelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        labelRow.addView(TextView(this).apply {
             text = param.name
-            setTextColor(Color.argb(200, 255, 255, 255))
+            setTextColor(Color.argb(220, 255, 255, 255))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }
-        labelRow.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         val valueText = TextView(this).apply {
-            text = formatValue(param.currentValue, param.minValue, param.maxValue)
-            setTextColor(Color.argb(180, 180, 220, 255))
+            text = "%.2f".format(param.currentValue)
+            setTextColor(Color.argb(180, 150, 200, 255))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             gravity = Gravity.END
         }
         valueLabels[param.id] = valueText
         labelRow.addView(valueText)
-
         row.addView(labelRow)
 
-        // SeekBar
-        val seekBar = SeekBar(this).apply {
+        val sb = SeekBar(this).apply {
             max = 1000
-            progress = valueToProgress(param.currentValue, param.minValue, param.maxValue)
-            setPadding(dp(4), 0, dp(4), 0)
-
+            progress = valToProgress(param.currentValue, param.minValue, param.maxValue)
+            setPadding(dp(2), 0, dp(2), 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
                     if (fromUser) {
-                        val value = progressToValue(progress, param.minValue, param.maxValue)
-                        param.currentValue = value
-                        valueText.text = formatValue(value, param.minValue, param.maxValue)
+                        val v = progressToVal(p, param.minValue, param.maxValue)
+                        param.currentValue = v
+                        valueText.text = "%.2f".format(v)
                     }
                 }
-                override fun onStartTrackingTouch(sb: SeekBar) {}
-                override fun onStopTrackingTouch(sb: SeekBar) {}
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
             })
         }
-        seekBars[param.id] = seekBar
-        row.addView(seekBar)
-
+        seekBars[param.id] = sb
+        row.addView(sb)
         return row
     }
 
     private fun updateAllSliders() {
         for (param in renderer.parameterSystem.parameters) {
-            seekBars[param.id]?.progress = valueToProgress(param.currentValue, param.minValue, param.maxValue)
-            valueLabels[param.id]?.text = formatValue(param.currentValue, param.minValue, param.maxValue)
+            seekBars[param.id]?.progress = valToProgress(param.currentValue, param.minValue, param.maxValue)
+            valueLabels[param.id]?.text = "%.2f".format(param.currentValue)
         }
     }
 
-    private fun valueToProgress(value: Float, min: Float, max: Float): Int {
-        return (((value - min) / (max - min)) * 1000).toInt().coerceIn(0, 1000)
-    }
+    // ============================================================
+    // Timeline panel (bottom)
+    // ============================================================
+    private fun createTimelinePanel(): View {
+        val dp = { v: Int -> dpToPx(v) }
 
-    private fun progressToValue(progress: Int, min: Float, max: Float): Float {
-        return min + (progress / 1000f) * (max - min)
-    }
-
-    private fun formatValue(value: Float, min: Float, max: Float): String {
-        return "%.2f".format(value)
-    }
-
-    // ========================
-    // Helpers
-    // ========================
-
-    private fun createRoundButton(labelText: String, color: Int, onClick: () -> Unit): View {
-        return TextView(this).apply {
-            text = labelText
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dpToPx(20), dpToPx(10), dpToPx(20), dpToPx(10))
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = dpToPx(24).toFloat()
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(230, 22, 22, 42))
+            }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+
+        // Control row: Play / Stop / Add Keyframe / Time
+        val controlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val btnPlay = makeSmallButton("再生", Color.argb(200, 50, 200, 100)) {
+            val ks = renderer.keyframeSystem
+            if (ks.isPlaying) ks.pause() else ks.play()
+        }
+        controlRow.addView(btnPlay)
+        controlRow.addView(hSpacer(dp(6)))
+
+        val btnStop = makeSmallButton("停止", Color.argb(200, 200, 80, 80)) {
+            renderer.keyframeSystem.stop()
+            timelineSeekBar.progress = 0
+            timeLabel.text = "0.00s"
+            updateAllSliders()
+        }
+        controlRow.addView(btnStop)
+        controlRow.addView(hSpacer(dp(6)))
+
+        val btnAddKey = makeSmallButton("+ KF", Color.argb(200, 220, 180, 0)) {
+            val ks = renderer.keyframeSystem
+            ks.addKeyframeAll(ks.currentTime)
+        }
+        controlRow.addView(btnAddKey)
+        controlRow.addView(hSpacer(dp(6)))
+
+        val btnClear = makeSmallButton("消去", Color.argb(150, 255, 100, 100)) {
+            renderer.keyframeSystem.clearAll()
+            timelineSeekBar.progress = 0
+            timeLabel.text = "0.00s"
+        }
+        controlRow.addView(btnClear)
+
+        controlRow.addView(LinearLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
+        })
+
+        timeLabel = TextView(this).apply {
+            text = "0.00s / 5.0s"
+            setTextColor(Color.argb(200, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        }
+        controlRow.addView(timeLabel)
+
+        container.addView(controlRow)
+
+        // Timeline seek bar
+        timelineSeekBar = SeekBar(this).apply {
+            max = 1000
+            progress = 0
+            setPadding(dp(4), dp(4), dp(4), 0)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        val time = (p / 1000f) * renderer.keyframeSystem.totalDuration
+                        renderer.keyframeSystem.seekTo(time)
+                        timeLabel.text = "%.2fs / %.1fs".format(time, renderer.keyframeSystem.totalDuration)
+                        updateAllSliders()
+                    }
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {
+                    renderer.keyframeSystem.pause()
+                }
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        }
+        container.addView(timelineSeekBar)
+
+        // Periodic UI update via handler
+        startTimeUpdater()
+
+        return container
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val timeUpdater = object : Runnable {
+        override fun run() {
+            if (currentMode == Mode.ANIM && renderer.keyframeSystem.isPlaying) {
+                val ks = renderer.keyframeSystem
+                val progress = (ks.currentTime / ks.totalDuration * 1000).toInt().coerceIn(0, 1000)
+                timelineSeekBar.progress = progress
+                timeLabel.text = "%.2fs / %.1fs".format(ks.currentTime, ks.totalDuration)
+                updateAllSliders()
+            }
+            handler.postDelayed(this, 50)
+        }
+    }
+
+    private fun startTimeUpdater() {
+        handler.post(timeUpdater)
+    }
+
+    // ============================================================
+    // UI helpers
+    // ============================================================
+
+    private fun makeButton(label: String, color: Int, onClick: () -> Unit): View {
+        return TextView(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dpToPx(18), dpToPx(8), dpToPx(18), dpToPx(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dpToPx(20).toFloat()
                 setColor(color)
             }
             gravity = Gravity.CENTER
@@ -327,30 +436,28 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createToggleButton(labelText: String, initial: Boolean, onChange: (Boolean) -> Unit): View {
-        val activeColor = Color.argb(230, 98, 0, 238)
-        val inactiveColor = Color.argb(180, 60, 60, 80)
-
+    private fun makeToggle(label: String, initial: Boolean, onChange: (Boolean) -> Unit): View {
+        val on = Color.argb(230, 98, 0, 238)
+        val off = Color.argb(160, 60, 60, 80)
         return TextView(this).apply {
-            var isChecked = initial
-            text = "$labelText  ${if (isChecked) "ON" else "OFF"}"
+            var checked = initial
+            text = "$label ${if (checked) "ON" else "OFF"}"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dpToPx(18), dpToPx(8), dpToPx(18), dpToPx(8))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dpToPx(16), dpToPx(6), dpToPx(16), dpToPx(6))
             background = GradientDrawable().apply {
-                cornerRadius = dpToPx(20).toFloat()
-                setColor(if (isChecked) activeColor else inactiveColor)
+                cornerRadius = dpToPx(16).toFloat()
+                setColor(if (checked) on else off)
             }
             gravity = Gravity.CENTER
-
             setOnClickListener {
-                isChecked = !isChecked
-                text = "$labelText  ${if (isChecked) "ON" else "OFF"}"
+                checked = !checked
+                text = "$label ${if (checked) "ON" else "OFF"}"
                 background = GradientDrawable().apply {
-                    cornerRadius = dpToPx(20).toFloat()
-                    setColor(if (isChecked) activeColor else inactiveColor)
+                    cornerRadius = dpToPx(16).toFloat()
+                    setColor(if (checked) on else off)
                 }
-                onChange(isChecked)
+                onChange(checked)
             }
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -360,21 +467,43 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun spacer(height: Int): View {
-        return View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, height)
+    private fun makeSmallButton(label: String, color: Int, onClick: () -> Unit): View {
+        return TextView(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dpToPx(10), dpToPx(4), dpToPx(10), dpToPx(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dpToPx(10).toFloat()
+                setColor(color)
+            }
+            gravity = Gravity.CENTER
+            setOnClickListener { onClick() }
         }
     }
 
-    private fun dpToPx(dp: Int): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP, dp.toFloat(), resources.displayMetrics
-        ).toInt()
+    private fun spacer(height: Int): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(0, height)
     }
 
-    // ========================
+    private fun hSpacer(width: Int): View = View(this).apply {
+        layoutParams = LinearLayout.LayoutParams(width, 0)
+    }
+
+    private fun dpToPx(dp: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, dp.toFloat(), resources.displayMetrics
+    ).toInt()
+
+    private fun valToProgress(value: Float, min: Float, max: Float): Int =
+        (((value - min) / (max - min)) * 1000).toInt().coerceIn(0, 1000)
+
+    private fun progressToVal(progress: Int, min: Float, max: Float): Float =
+        min + (progress / 1000f) * (max - min)
+
+    // ============================================================
     // Image picker
-    // ========================
+    // ============================================================
 
     private fun openImagePicker() {
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -413,5 +542,10 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         glSurfaceView.onPause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacks(timeUpdater)
     }
 }

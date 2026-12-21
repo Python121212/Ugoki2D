@@ -61,6 +61,7 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     // === Parameter system ===
     val parameterSystem = ParameterSystem(gridCols, gridRows)
+    val keyframeSystem = KeyframeSystem(parameterSystem)
     // Original (undeformed) mesh vertices — base for parameter deformations
     private lateinit var originalVertices: FloatArray
     // Display vertices — computed from originalVertices + parameter deformations
@@ -168,6 +169,9 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, 3f, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+
+        // Update keyframe animation
+        keyframeSystem.update()
 
         // Compute display vertices
         if (editMode) {
@@ -420,7 +424,7 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             textAlign = android.graphics.Paint.Align.CENTER
             isAntiAlias = true
         }
-        canvas.drawText("Select an image", size / 2f, size / 2f + 30f, subPaint)
+        canvas.drawText("画像を選択してください", size / 2f, size / 2f + 30f, subPaint)
 
         val id = uploadTexture(bitmap)
         bitmap.recycle()
