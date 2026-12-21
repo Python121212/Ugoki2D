@@ -35,8 +35,13 @@ jobs:
       - name: Build Debug APK
         shell: bash
         run: |
-          set -o pipefail
-          ./gradlew assembleDebug --stacktrace 2>&1 | tail -500
+          ./gradlew assembleDebug --stacktrace > build_output.txt 2>&1 || {
+            echo "Build failed! Last 100 lines:"
+            tail -100 build_output.txt
+            exit 1
+          }
+          echo "Build succeeded!"
+          tail -20 build_output.txt
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
