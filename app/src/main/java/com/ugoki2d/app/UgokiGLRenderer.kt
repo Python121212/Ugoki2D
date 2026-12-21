@@ -27,7 +27,9 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     // === Texture ===
     private var textureId = -1
-    private var pendingBitmap: Bitmap? = null
+    private val textureBitmapLock = Any()
+    @Volatile private var pendingBitmap: Bitmap? = null
+    private var sourceBitmap: Bitmap? = null
 
     // === Mesh ===
     private val gridCols = 10
@@ -160,13 +162,20 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        // Check for pending bitmap upload
-        pendingBitmap?.let { bmp ->
-            if (!bmp.isRecycled) {
-                GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
-                textureId = uploadTexture(bmp)
+        // Atomically take ownership of the queued upload bitmap. The retained source bitmap is
+        // separate, so uploaded memory can be released immediately after GL has consumed it.
+        val bitmapToUpload = synchronized(textureBitmapLock) {
+            pendingBitmap.also { pendingBitmap = null }
+        }
+        bitmapToUpload?.let { bmp ->
+            try {
+                if (!bmp.isRecycled) {
+                    if (textureId > 0) GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
+                    textureId = uploadTexture(bmp)
+                }
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
             }
-            pendingBitmap = null
         }
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -539,6 +548,10 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         canvas.drawText("画像を選択してください", size / 2f, size / 2f + 30f, subPaint)
 
         val id = uploadTexture(bitmap)
+        synchronized(textureBitmapLock) {
+            sourceBitmap?.recycle()
+            sourceBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        }
         bitmap.recycle()
         return id
     }
@@ -555,11 +568,16 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         return textures[0]
     }
 
-    /** Called from UI thread — queues bitmap for GL thread upload */
+    /** Called from UI thread — retains the source image and queues a separate GL upload copy. */
     fun loadBitmapAsTexture(bitmap: Bitmap) {
-        // Copy the bitmap since the caller may recycle it
-        val copy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-        pendingBitmap = copy
+        val sourceCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        val uploadCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+        synchronized(textureBitmapLock) {
+            sourceBitmap?.recycle()
+            sourceBitmap = sourceCopy
+            pendingBitmap?.let { if (!it.isRecycled) it.recycle() }
+            pendingBitmap = uploadCopy
+        }
     }
 
     // ========================
@@ -691,6 +709,10 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     fun getGridCols(): Int = gridCols
     fun getGridRows(): Int = gridRows
 
+    fun getTextureCoordinates(): FloatArray = texCoords.copyOf()
+
+    fun getTriangleIndices(): IntArray = IntArray(indices.size) { indices[it].toInt() and 0xFFFF }
+
     fun getVertices(): FloatArray = vertices.copyOf()
 
     fun setVertices(newVertices: FloatArray) {
@@ -709,10 +731,8 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         }
     }
 
-    fun getTextureBitmap(): Bitmap? {
-        // Return a screenshot of the current texture
-        // For now, return null (texture is managed by GL)
-        return null
+    fun getTextureBitmap(): Bitmap? = synchronized(textureBitmapLock) {
+        sourceBitmap?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
     }
 
     // ========================

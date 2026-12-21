@@ -11,22 +11,9 @@ android {
         applicationId = "com.ugoki2d.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5.0"
-    }
-
-    signingConfigs {
-        create("release") {
-            // Use committed PKCS12 keystore for consistent signing
-            val ksFile = rootProject.file("keystore/ugoki2d-release.p12")
-            if (ksFile.exists()) {
-                storeFile = ksFile
-                storePassword = "ugoki2d_release"
-                keyAlias = "ugoki2d"
-                keyPassword = "ugoki2d_release"
-                storeType = "PKCS12"
-            }
-        }
+        // CI supplies monotonically increasing release versions; keep usable local defaults.
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 5
+        versionName = providers.gradleProperty("versionName").orNull ?: "0.5.0"
     }
 
     buildTypes {
@@ -37,10 +24,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val ksFile = rootProject.file("keystore/ugoki2d-release.p12")
-            if (ksFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
         }
         debug {
             isMinifyEnabled = false

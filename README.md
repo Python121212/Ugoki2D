@@ -6,49 +6,24 @@
 
 Ugoki2Dは、2Dイラストにメッシュ変形・パラメータ制御でアニメーションを付けるためのAndroidアプリです。
 
-## 機能（開発ロードマップ）
+## 機能と開発ロードマップ
 
-### Phase 1 — 基盤 ✅
-- [x] Androidネイティブプロジェクト構成 (Kotlin)
-- [x] OpenGL ES 2.0 描画エンジン
-- [x] メッシュグリッド表示
-- [x] タッチ操作でメッシュ変形
-- [x] テクスチャ描画
+### 現在のアプリ
+- Android / Kotlin、OpenGL ES 2.0による描画
+- 画像1枚の読み込み、三角形メッシュの頂点編集
+- 10種の基本パラメータとスライダー
+- パラメータのキーフレーム、タイムライン再生
+- プロジェクト保存・読み込み、アニメーションJSON書き出し
+- VTuberカメラ画面（顔検出は未接続で、現在は動きのシミュレーション）
 
-### Phase 2 — メッシュ変形（核心） ✅
-- [x] 画像のインポート（フォトピッカー）
-- [x] 三角ポリゴンメッシュ分割（GL_TRIANGLES）
-- [x] 頂点のタッチ選択・ドラッグ移動
-- [x] 頂点表示（シアン点・選択時イエロー）
-- [x] ワイヤーフレーム表示
-- [x] 編集モード切替UI
+### Cubism相当を目指す独自実装ロードマップ
+1. **モデルデータ基盤（実装開始）** — パーツ、複数Drawable、描画順、マスク参照、パラメータ、変形キーフォーム、ワープデフォーマを表現する `ModelDocument` と独自JSON形式を追加。現行の編集画面はまだ単一メッシュ描画です。
+2. **モデル編集** — 複数パーツ・Drawableの描画、階層編集、マスク、テクスチャアトラスをUIから管理。
+3. **変形編集** — ワープ／アートメッシュデフォーマの編集、親子変形、パラメータ別の変形キー。
+4. **アニメーション・物理** — 時間軸キーフレーム、ブレンド、物理演算、表情・ポーズ管理。
+5. **入出力と実運用** — モデルのインポート／エクスポート、顔トラッキング、再生ランタイム。
 
-### Phase 3 — パラメータシステム ✅
-- [x] VTuber向け基本パラメータ10種
-  - Angle X/Y/Z（頭の回転）
-  - Eye L/R Open（目の開閉）
-  - Eye Ball X/Y（視線移動）
-  - Mouth Open / Smile（口の開閉・笑顔）
-  - Brow Height（眉の高さ）
-- [x] スライダーUIでリアルタイム制御
-- [x] パラメータ値→頂点変形の補間
-- [x] EDIT/PARAMモード切替
-- [x] パラメータリセット機能
-
-### Phase 3 — パラメータシステム
-- [ ] パラメータ定義（目の開閉、口の形、顔の向き等）
-- [ ] パラメータ値に応じた頂点位置の補間
-- [ ] スライダーUIでのリアルタイム制御
-
-### Phase 4 — デフォーマ・アニメーション
-- [ ] ワープデフォーマ
-- [ ] キーフレームアニメーション
-- [ ] タイムラインUI
-
-### Phase 5 — エクスポート・拡張
-- [ ] プロジェクト保存/読み込み
-- [ ] アニメーションエクスポート
-- [ ] カメラトラッキング連携
+このプロジェクトは独立した実装です。Live2D Cubismのコードや素材、非公開モデル形式を移植するものではなく、Cubismとのファイル互換性も現時点ではありません。
 
 ## 技術スタック
 
@@ -61,15 +36,35 @@ Ugoki2Dは、2Dイラストにメッシュ変形・パラメータ制御でア�
 | CI/CD | GitHub Actions |
 | 最小API | Android 7.0 (API 24) |
 
-## ビルド
+## ビルドとリリース署名
 
 ```bash
 # Debug APK
 ./gradlew assembleDebug
 
-# Release APK (署名設定必要)
+# ローカルのReleaseビルド（署名なし）
 ./gradlew assembleRelease
 ```
+
+`main`へのpushと`v*`タグのpushでは、GitHub ActionsがRelease APKをビルドし、毎回署名を検証してArtifactに保存します。タグpush時はGitHub ReleaseにもAPKを公開します。PR用CIではDebug APKのみを作り、未署名Release APKは公開しません。
+
+リリース署名は、安定した同一の秘密鍵をGitHub Actions Secretsに登録して使います。署名鍵をビルドごとに作り直すとアプリ更新ができなくなるためです。初回のみ安全な端末でPKCS#12鍵を作成し、次のSecretsをリポジトリの **Settings → Secrets and variables → Actions** に登録してください。
+
+- `ANDROID_RELEASE_KEYSTORE_BASE64`: PKCS#12ファイルをBase64化した値
+- `ANDROID_RELEASE_KEYSTORE_PASSWORD`: PKCS#12のパスワード
+
+鍵の生成例（秘密鍵とPKCS#12はリポジトリに追加しないでください）:
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out release-key.pem
+openssl req -new -x509 -key release-key.pem -sha256 -days 10000 \
+  -out release-cert.pem -subj "/CN=Ugoki2D Release/"
+openssl pkcs12 -export -inkey release-key.pem -in release-cert.pem \
+  -name ugoki2d -out release.p12
+base64 < release.p12 | tr -d '\n'
+```
+
+生成したBase64出力とPKCS#12パスワードを上記Secretsに設定します。WorkflowはOpenSSLでPKCS#12から署名素材を取り出して変換し、AndroidのAPK v1/v2/v3署名自体は`apksigner`で実行・検証します。APK署名にOpenSSL単体は使えません。
 
 ## ライセンス
 
