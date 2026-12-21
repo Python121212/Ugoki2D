@@ -52,19 +52,29 @@ jobs:
           KEYSTORE_PASSWORD: ugoki2d_release
           KEY_ALIAS: ugoki2d
           KEY_PASSWORD: ugoki2d_release
-        run: ./gradlew assembleRelease --stacktrace 2>&1 | tail -300
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Get version from tag
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
 
-      - name: Rename APK
+      - name: Find and Rename APK
         run: |
-          echo "Release output files:"
-          ls -la app/build/outputs/apk/release/
-          APK_FILE=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "=== Searching for APK files ==="
+          find app/build -name "*.apk" -type f 2>/dev/null || echo "No APK found in app/build"
+          echo "=== Release directory ==="
+          ls -la app/build/outputs/apk/release/ 2>/dev/null || echo "No release dir"
+          echo "=== All outputs ==="
+          find app/build/outputs -type f 2>/dev/null || echo "No outputs"
+          
+          APK_FILE=$(find app/build/outputs -name "*.apk" -type f | head -1)
+          if [ -z "$APK_FILE" ]; then
+            echo "ERROR: No APK file found!"
+            exit 1
+          fi
           echo "Found APK: $APK_FILE"
           cp "$APK_FILE" Ugoki2D-${{ steps.version.outputs.VERSION }}.apk
+          echo "Copied to Ugoki2D-${{ steps.version.outputs.VERSION }}.apk"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
