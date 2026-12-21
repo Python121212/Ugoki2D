@@ -1,17 +1,17 @@
-name: Release APK
+name: Signed Release APK
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      issues: write
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,80 +30,105 @@ jobs:
           if [ ! -f gradlew ]; then
             gradle wrapper --gradle-version 8.7
           fi
+          chmod +x gradlew
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-
-      - name: Build Signed Release APK
+      - name: Set build version
+        id: meta
+        shell: bash
         run: |
-          echo "Using committed keystore: keystore/ugoki2d-release.p12"
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
-
-      - name: Report Build Error to Issue
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          grep -E "^e:|error:|Unresolved|FAILED|Compilation error" build.log > error_tail.txt || true
-          echo "---" >> error_tail.txt
-          tail -30 build.log >> error_tail.txt
-
-          echo "## Release Build Failed" > issue_body.md
-          echo "" >> issue_body.md
-          echo "Commit: ${{ github.sha }}" >> issue_body.md
-          echo "Tag: ${{ github.ref }}" >> issue_body.md
-          echo "" >> issue_body.md
-          echo '### Error Log' >> issue_body.md
-          echo '```' >> issue_body.md
-          cat error_tail.txt >> issue_body.md
-          echo '```' >> issue_body.md
-
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
-            -H "Authorization: token $GH_TOKEN" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "https://api.github.com/repos/${{ github.repository }}/issues" \
-            -d "$(jq -n --rawfile body issue_body.md '{title: "Release Build Error: ${{ github.sha }}", body: $body}')")
-          echo "API Response: $RESPONSE"
-
-      - name: Get version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-
-      - name: Rename APK
-        run: |
-          VERSION=${{ steps.version.outputs.VERSION }}
-          APK_SRC="app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_SRC" ]; then
-            echo "Release APK not found, searching..."
-            find app/build -name "*.apk" -type f || true
-            APK_SRC=$(find app/build -name "*.apk" -type f | head -1)
+          VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION_NAME="${GITHUB_REF_NAME#v}"
+            APK_NAME="Ugoki2D-${GITHUB_REF_NAME}.apk"
+          else
+            VERSION_NAME="0.6.${GITHUB_RUN_NUMBER}"
+            APK_NAME="Ugoki2D-main-${GITHUB_SHA::7}.apk"
           fi
-          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
-            echo "ERROR: No APK found"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned release APK
+        run: >-
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          -PversionCode=${{ steps.meta.outputs.version_code }}
+          -PversionName=${{ steps.meta.outputs.version_name }}
+
+      - name: Sign APK with OpenSSL key conversion and Android apksigner
+        id: signing
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$ANDROID_RELEASE_KEYSTORE_BASE64" || -z "$ANDROID_RELEASE_KEYSTORE_PASSWORD" ]]; then
+            echo "Missing repository Actions secrets: ANDROID_RELEASE_KEYSTORE_BASE64 and ANDROID_RELEASE_KEYSTORE_PASSWORD" >&2
             exit 1
           fi
-          cp "$APK_SRC" "Ugoki2D-${VERSION}.apk"
-          ls -la "Ugoki2D-${VERSION}.apk"
 
-      - name: Create GitHub Release
+          WORK_DIR="$(mktemp -d "$RUNNER_TEMP/ugoki-signing.XXXXXX")"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          chmod 700 "$WORK_DIR"
+
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$WORK_DIR/release.p12"
+          chmod 600 "$WORK_DIR/release.p12"
+
+          # OpenSSL extracts and converts the private key/certificate from the protected PKCS#12.
+          # apksigner then applies Android's APK signing schemes (v1/v2/v3).
+          openssl pkcs12 -in "$WORK_DIR/release.p12" \
+            -passin env:ANDROID_RELEASE_KEYSTORE_PASSWORD -nocerts -nodes \
+            -out "$WORK_DIR/private.pem"
+          openssl pkcs12 -in "$WORK_DIR/release.p12" \
+            -passin env:ANDROID_RELEASE_KEYSTORE_PASSWORD -clcerts -nokeys \
+            -out "$WORK_DIR/certificate.pem"
+          openssl pkcs8 -topk8 -nocrypt -inform PEM -outform DER \
+            -in "$WORK_DIR/private.pem" -out "$WORK_DIR/private.pk8"
+          openssl x509 -in "$WORK_DIR/certificate.pem" -outform DER \
+            -out "$WORK_DIR/certificate.der"
+          chmod 600 "$WORK_DIR/private.pem" "$WORK_DIR/private.pk8" "$WORK_DIR/certificate.der"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT/build-tools" ]]; then
+            echo "Android SDK build-tools were not found on the runner" >&2
+            exit 1
+          fi
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "apksigner was not found in Android SDK build-tools" >&2
+            exit 1
+          fi
+
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [[ ! -f "$UNSIGNED_APK" ]]; then
+            echo "Unsigned release APK not found: $UNSIGNED_APK" >&2
+            exit 1
+          fi
+          SIGNED_APK="$RUNNER_TEMP/${{ steps.meta.outputs.apk_name }}"
+          "$APKSIGNER" sign --key "$WORK_DIR/private.pk8" \
+            --cert "$WORK_DIR/certificate.der" --out "$SIGNED_APK" "$UNSIGNED_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
+          echo "signed_apk=$SIGNED_APK" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.apk_name }}
+          path: ${{ steps.signing.outputs.signed_apk }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.VERSION }}
-          name: Ugoki2D ${{ steps.version.outputs.VERSION }}
+          tag_name: ${{ github.ref_name }}
+          name: Ugoki2D ${{ github.ref_name }}
           body: |
-            ## Ugoki2D ${{ steps.version.outputs.VERSION }}
-            
-            ### 新機能
-            - パラメータシステム (10種) + スライダーUI
-            - キーフレームアニメーション + タイムライン
-            - メッシュ変形 + 画像インポート
-            - アプリ内テキスト日本語化
-            - リリース署名付きAPK
-            
-            ### インストール
-            APKをダウンロードしてAndroid端末にインストールしてください。
-            （提供元不明のアプリのインストールを許可する必要があります）
-          files: Ugoki2D-${{ steps.version.outputs.VERSION }}.apk
+            Signed Android APK built from ${{ github.sha }}.
+            The APK signature was verified with Android apksigner.
+          files: ${{ steps.signing.outputs.signed_apk }}
+          overwrite_files: true
           draft: false
           prerelease: true
         env:

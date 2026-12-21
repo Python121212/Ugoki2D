@@ -34,7 +34,10 @@ Thumbs.db
 *.ctxt
 .mtj.tmp/
 
-# Keystore (only ignore non-release keystores)
+# Signing keys and generated signing material (never commit release credentials)
 *.jks
 *.keystore
-!keystore/ugoki2d-release.p12
+*.p12
+*.pem
+*.pk8
+*.der

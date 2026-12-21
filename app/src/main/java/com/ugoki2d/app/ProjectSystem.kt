@@ -17,6 +17,7 @@ class ProjectSystem {
     companion object {
         private const val PROJECT_VERSION = 1
         private const val PROJECT_FILE = "project.ugoki"
+        private const val MODEL_FILE = "model.ugoki"
         private const val TEXTURE_FILE = "texture.png"
     }
 
@@ -30,9 +31,13 @@ class ProjectSystem {
 
             // Save texture
             renderer.getTextureBitmap()?.let { bitmap ->
-                val texFile = File(dir, TEXTURE_FILE)
-                FileOutputStream(texFile).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                try {
+                    val texFile = File(dir, TEXTURE_FILE)
+                    FileOutputStream(texFile).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                } finally {
+                    bitmap.recycle()
                 }
             }
 
@@ -87,6 +92,11 @@ class ProjectSystem {
             val projFile = File(dir, PROJECT_FILE)
             projFile.writeText(json.toString(2))
 
+            // Keep a versioned native model document alongside the legacy project snapshot.
+            // This is the new foundation for parts, multiple drawables, masks and deformers.
+            val model = createNativeDocument(renderer)
+            File(dir, MODEL_FILE).writeText(ModelDocumentCodec.encode(model))
+
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -101,7 +111,25 @@ class ProjectSystem {
         return try {
             val dir = File(context.filesDir, "project")
             val projFile = File(dir, PROJECT_FILE)
-            if (!projFile.exists()) return false
+            if (!projFile.exists()) {
+                val model = loadNativeModelDocument(context) ?: return false
+                // The current renderer supports a single drawable. Never silently flatten a
+                // multi-drawable document; that will become available with the scene renderer.
+                if (model.drawables.size != 1) return false
+                val textureFile = File(dir, TEXTURE_FILE)
+                if (textureFile.exists()) {
+                    BitmapFactory.decodeFile(textureFile.absolutePath)?.let { bitmap ->
+                        renderer.loadBitmapAsTexture(bitmap)
+                        bitmap.recycle()
+                    }
+                }
+                renderer.setVertices(model.drawables.single().vertices)
+                renderer.setOriginalVertices(model.drawables.single().vertices)
+                model.parameterValues.forEach { (id, value) ->
+                    renderer.parameterSystem.parameters.find { it.id == id }?.currentValue = value
+                }
+                return true
+            }
 
             val json = JSONObject(projFile.readText())
 
@@ -208,10 +236,69 @@ class ProjectSystem {
     }
 
     /**
-     * Check if a saved project exists.
+     * Read the versioned native model snapshot. The current GL editor still renders a single
+     * drawable, but this document can represent a full part/drawable hierarchy.
      */
+    fun loadNativeModelDocument(context: Context): ModelDocument? {
+        return try {
+            val modelFile = File(File(context.filesDir, "project"), MODEL_FILE)
+            if (!modelFile.exists()) return null
+            ModelDocumentCodec.decode(modelFile.readText())
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+    }
+
+    /** Save an independently-created model document in the app's project directory. */
+    fun saveNativeModelDocument(context: Context, model: ModelDocument): Boolean {
+        return try {
+            val dir = File(context.filesDir, "project")
+            if (!dir.exists() && !dir.mkdirs()) return false
+            File(dir, MODEL_FILE).writeText(ModelDocumentCodec.encode(model))
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    private fun createNativeDocument(renderer: UgokiGLRenderer): ModelDocument {
+        val parameterDefinitions = renderer.parameterSystem.parameters.map { parameter ->
+            ModelParameter(
+                id = parameter.id,
+                name = parameter.name,
+                minimum = parameter.minValue,
+                maximum = parameter.maxValue,
+                defaultValue = parameter.defaultValue
+            )
+        }
+        val currentValues = renderer.parameterSystem.parameters.associate { parameter ->
+            parameter.id to parameter.currentValue
+        }
+        return ModelDocument(
+            id = "ugoki2d_model",
+            name = "Ugoki2D Model",
+            parts = listOf(ModelPart(id = "root", name = "Root")),
+            drawables = listOf(
+                ModelDrawable(
+                    id = "artmesh_0",
+                    name = "ArtMesh 0",
+                    partId = "root",
+                    texture = TEXTURE_FILE,
+                    vertices = renderer.getVertices(),
+                    uvs = renderer.getTextureCoordinates(),
+                    indices = renderer.getTriangleIndices()
+                )
+            ),
+            parameters = parameterDefinitions,
+            parameterValues = currentValues
+        )
+    }
+
+    /** Check if a saved project exists in either the legacy or native format. */
     fun hasProject(context: Context): Boolean {
         val dir = File(context.filesDir, "project")
-        return File(dir, PROJECT_FILE).exists()
+        return File(dir, PROJECT_FILE).exists() || File(dir, MODEL_FILE).exists()
     }
 }
