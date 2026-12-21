@@ -59,6 +59,13 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var screenWidth = 1
     private var screenHeight = 1
 
+    // === Parameter system ===
+    val parameterSystem = ParameterSystem(gridCols, gridRows)
+    // Original (undeformed) mesh vertices — base for parameter deformations
+    private lateinit var originalVertices: FloatArray
+    // Display vertices — computed from originalVertices + parameter deformations
+    private lateinit var displayVertices: FloatArray
+
     // ========================
     // Shader sources
     // ========================
@@ -162,6 +169,17 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
         Matrix.setLookAtM(viewMatrix, 0, 0f, 0f, 3f, 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
 
+        // Compute display vertices
+        if (editMode) {
+            // Edit mode: show user-edited vertices directly
+            displayVertices = vertices.copyOf()
+        } else {
+            // Param mode: apply parameter deformations to original vertices
+            displayVertices = parameterSystem.applyDeformations(originalVertices)
+            // Update the vertex buffer for rendering
+            vertexBuffer = allocateFloatBuffer(displayVertices)
+        }
+
         // 1. Draw textured mesh
         drawMesh()
 
@@ -226,6 +244,10 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
         }
         indices = indexList.toShortArray()
+
+        // Store original vertices for parameter deformation
+        originalVertices = vertices.copyOf()
+        displayVertices = vertices.copyOf()
 
         // Create GL buffers
         vertexBuffer = allocateFloatBuffer(vertices)
@@ -297,9 +319,10 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     private fun drawSegment(posLoc: Int, i0: Int, i1: Int) {
+        val v = displayVertices
         val buf = allocateFloatBuffer(floatArrayOf(
-            vertices[i0 * 3], vertices[i0 * 3 + 1], vertices[i0 * 3 + 2],
-            vertices[i1 * 3], vertices[i1 * 3 + 1], vertices[i1 * 3 + 2]
+            v[i0 * 3], v[i0 * 3 + 1], v[i0 * 3 + 2],
+            v[i1 * 3], v[i1 * 3 + 1], v[i1 * 3 + 2]
         ))
         GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, 0, buf)
         GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
@@ -339,7 +362,7 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
         }
 
-        val posBuf = allocateFloatBuffer(vertices)
+        val posBuf = allocateFloatBuffer(displayVertices)
         val colorBuf = allocateFloatBuffer(colors)
 
         GLES20.glEnableVertexAttribArray(posLoc)
