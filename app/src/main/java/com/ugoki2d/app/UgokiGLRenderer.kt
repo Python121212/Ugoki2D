@@ -533,6 +533,37 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     }
 
     // ========================
+    // Project system access
+    // ========================
+
+    fun getGridCols(): Int = gridCols
+    fun getGridRows(): Int = gridRows
+
+    fun getVertices(): FloatArray = vertices.copyOf()
+
+    fun setVertices(newVertices: FloatArray) {
+        if (newVertices.size == vertices.size) {
+            newVertices.copyInto(vertices)
+            originalVertices = vertices.copyOf()
+            vertexBuffer = allocateFloatBuffer(vertices)
+        }
+    }
+
+    fun getOriginalVertices(): FloatArray = originalVertices.copyOf()
+
+    fun setOriginalVertices(newVertices: FloatArray) {
+        if (newVertices.size == originalVertices.size) {
+            newVertices.copyInto(originalVertices)
+        }
+    }
+
+    fun getTextureBitmap(): Bitmap? {
+        // Return a screenshot of the current texture
+        // For now, return null (texture is managed by GL)
+        return null
+    }
+
+    // ========================
     // Utilities
     // ========================
 

@@ -16,6 +16,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
+import android.view.TextureView
 
 class MainActivity : Activity() {
 
@@ -25,15 +30,18 @@ class MainActivity : Activity() {
     private lateinit var paramPanel: View
     private lateinit var editButtons: View
     private lateinit var timelinePanel: View
+    private lateinit var vtuberPanel: View
     private lateinit var timeLabel: TextView
     private lateinit var timelineSeekBar: SeekBar
 
     private var currentMode = Mode.EDIT
+    private val projectSystem = ProjectSystem()
+    private var cameraTracker: CameraTracker? = null
 
     private val seekBars = mutableMapOf<String, SeekBar>()
     private val valueLabels = mutableMapOf<String, TextView>()
 
-    private enum class Mode { EDIT, PARAM, ANIM }
+    private enum class Mode { EDIT, PARAM, ANIM, VTUBER }
 
     companion object {
         private const val REQUEST_IMAGE_PICK = 1001
@@ -84,6 +92,13 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.BOTTOM; setMargins(dp(8), 0, dp(8), dp(8)) })
 
+        // === Bottom-left: VTuber panel ===
+        vtuberPanel = createVtuberPanel()
+        vtuberPanel.visibility = View.GONE
+        overlay.addView(vtuberPanel, FrameLayout.LayoutParams(
+            dp(260), FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.BOTTOM or Gravity.START; setMargins(dp(8), 0, 0, dp(8)) })
+
         return overlay
     }
 
@@ -113,7 +128,8 @@ class MainActivity : Activity() {
         val modes = listOf(
             Triple("編集", Mode.EDIT, Color.argb(230, 98, 0, 238)),
             Triple("パラメータ", Mode.PARAM, Color.argb(230, 3, 180, 160)),
-            Triple("アニメ", Mode.ANIM, Color.argb(230, 220, 120, 0))
+            Triple("アニメ", Mode.ANIM, Color.argb(230, 220, 120, 0)),
+            Triple("VTuber", Mode.VTUBER, Color.argb(230, 220, 50, 80))
         )
 
         val modeButtons = mutableListOf<TextView>()
@@ -170,6 +186,7 @@ class MainActivity : Activity() {
         paramPanel.visibility = if (mode == Mode.PARAM) View.VISIBLE else View.GONE
         editButtons.visibility = if (mode == Mode.EDIT) View.VISIBLE else View.GONE
         timelinePanel.visibility = if (mode == Mode.ANIM) View.VISIBLE else View.GONE
+        vtuberPanel.visibility = if (mode == Mode.VTUBER) View.VISIBLE else View.GONE
 
         // Renderer mode
         renderer.setEditMode(mode == Mode.EDIT)
@@ -177,6 +194,11 @@ class MainActivity : Activity() {
         // Stop animation when switching away
         if (mode != Mode.ANIM) {
             renderer.keyframeSystem.pause()
+        }
+
+        // Stop camera when leaving VTuber mode
+        if (mode != Mode.VTUBER) {
+            cameraTracker?.stop()
         }
     }
 
@@ -409,6 +431,128 @@ class MainActivity : Activity() {
 
     private fun startTimeUpdater() {
         handler.post(timeUpdater)
+    }
+
+    // ============================================================
+    // VTuber panel
+    // ============================================================
+    private fun createVtuberPanel(): View {
+        val dp = { v: Int -> dpToPx(v) }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.argb(220, 22, 22, 42))
+            }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+
+        // Header
+        container.addView(TextView(this).apply {
+            text = "VTuber モード"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+
+        // Tracking toggle
+        val btnTrack = makeButton("トラッキング開始", Color.argb(230, 220, 50, 80)) {
+            if (cameraTracker == null) {
+                cameraTracker = CameraTracker(this@MainActivity, renderer.parameterSystem)
+            }
+            val tracker = cameraTracker!!
+            if (tracker.isActive) {
+                tracker.stop()
+                (it as TextView).text = "トラッキング開始"
+                it.background = GradientDrawable().apply {
+                    cornerRadius = dp(20).toFloat()
+                    setColor(Color.argb(230, 220, 50, 80))
+                }
+            } else {
+                // Check camera permission
+                if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), 100)
+                    return@makeButton
+                }
+                // Create a hidden TextureView for camera
+                val textureView = TextureView(this@MainActivity)
+                val lp = FrameLayout.LayoutParams(1, 1)
+                (glSurfaceView.parent as FrameLayout).addView(textureView, lp)
+                tracker.start(textureView)
+                (it as TextView).text = "トラッキング停止"
+                it.background = GradientDrawable().apply {
+                    cornerRadius = dp(20).toFloat()
+                    setColor(Color.argb(230, 80, 200, 80))
+                }
+                Toast.makeText(this@MainActivity, "トラッキング中", Toast.LENGTH_SHORT).show()
+            }
+        }
+        container.addView(btnTrack)
+        container.addView(spacer(dp(6)))
+
+        // Sensitivity slider
+        val sensRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        sensRow.addView(TextView(this).apply {
+            text = "感度"
+            setTextColor(Color.argb(200, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val sensSeek = SeekBar(this).apply {
+            max = 300
+            progress = 150
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    cameraTracker?.sensitivity = p / 100f
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+        }
+        sensRow.addView(sensSeek, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3f))
+        container.addView(sensRow)
+
+        // Project buttons
+        container.addView(spacer(dp(8)))
+        val projRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        projRow.addView(makeSmallButton("保存", Color.argb(200, 60, 140, 200)) {
+            val ok = projectSystem.save(this@MainActivity, renderer)
+            Toast.makeText(this@MainActivity, if (ok) "保存しました" else "保存に失敗", Toast.LENGTH_SHORT).show()
+        })
+        projRow.addView(hSpacer(dp(6)))
+
+        projRow.addView(makeSmallButton("読込", Color.argb(200, 140, 100, 200)) {
+            val ok = projectSystem.load(this@MainActivity, renderer)
+            if (ok) {
+                updateAllSliders()
+                Toast.makeText(this@MainActivity, "読み込みました", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this@MainActivity, "保存データがありません", Toast.LENGTH_SHORT).show()
+            }
+        })
+        projRow.addView(hSpacer(dp(6)))
+
+        projRow.addView(makeSmallButton("書出", Color.argb(200, 200, 160, 50)) {
+            val path = projectSystem.exportAnimation(this@MainActivity, renderer)
+            if (path != null) {
+                Toast.makeText(this@MainActivity, "書出: $path", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(this@MainActivity, "書出に失敗", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        container.addView(projRow)
+
+        return container
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == 100 && results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "カメラ権限が許可されました。再度トラッキングを開始してください。", Toast.LENGTH_LONG).show()
+        }
     }
 
     // ============================================================
