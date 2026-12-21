@@ -43,7 +43,15 @@ jobs:
           echo "Build succeeded!"
           tail -20 build_output.txt
 
+      - name: Upload Build Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build_output.txt
+
       - name: Upload Debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Ugoki2D-debug
