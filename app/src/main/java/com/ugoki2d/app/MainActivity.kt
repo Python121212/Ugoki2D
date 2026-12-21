@@ -70,19 +70,22 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(dp(8), dp(8), dp(8), 0) })
 
-        // === Bottom-left: Param panel ===
+        // === Left side: Param panel (sidebar style) ===
         paramPanel = createParamPanel()
         paramPanel.visibility = View.GONE
         overlay.addView(paramPanel, FrameLayout.LayoutParams(
-            dp(260), dp(340)
-        ).apply { gravity = Gravity.BOTTOM or Gravity.START; setMargins(dp(8), 0, 0, dp(70)) })
+            dp(220), FrameLayout.LayoutParams.MATCH_PARENT
+        ).apply {
+            gravity = Gravity.START or Gravity.TOP
+            setMargins(0, dp(44), 0, dp(56))
+        })
 
-        // === Bottom-right: Edit buttons ===
+        // === Right side: Edit buttons ===
         editButtons = createEditButtons()
         overlay.addView(editButtons, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.BOTTOM or Gravity.END; setMargins(0, 0, dp(8), dp(70)) })
+        ).apply { gravity = Gravity.BOTTOM or Gravity.END; setMargins(0, 0, dp(8), dp(60)) })
 
         // === Bottom: Timeline panel ===
         timelinePanel = createTimelinePanel()
@@ -92,12 +95,15 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply { gravity = Gravity.BOTTOM; setMargins(dp(8), 0, dp(8), dp(8)) })
 
-        // === Bottom-left: VTuber panel ===
+        // === Left side: VTuber panel (sidebar style) ===
         vtuberPanel = createVtuberPanel()
         vtuberPanel.visibility = View.GONE
         overlay.addView(vtuberPanel, FrameLayout.LayoutParams(
-            dp(260), FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.BOTTOM or Gravity.START; setMargins(dp(8), 0, 0, dp(8)) })
+            dp(220), FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.START or Gravity.TOP
+            setMargins(0, dp(44), 0, 0)
+        })
 
         return overlay
     }
@@ -221,6 +227,42 @@ class MainActivity : Activity() {
             renderer.setGridVisible(on)
         }
         container.addView(btnGrid)
+        container.addView(spacer(dp(8)))
+
+        // Mesh reset button
+        val btnReset = makeButton("リセット", Color.argb(200, 200, 80, 80)) { _ ->
+            renderer.resetMesh()
+            Toast.makeText(this@MainActivity, "メッシュをリセット", Toast.LENGTH_SHORT).show()
+        }
+        container.addView(btnReset)
+
+        // Selected vertex info display
+        container.addView(spacer(dp(8)))
+        val selInfo = TextView(this).apply {
+            text = "選択: なし"
+            setTextColor(Color.argb(200, 255, 255, 200))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(Color.argb(150, 40, 40, 60))
+            }
+        }
+        container.addView(selInfo)
+
+        // Periodic update of selection info
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        handler.post(object : Runnable {
+            override fun run() {
+                val info = renderer.getSelectedVertexInfo()
+                selInfo.text = if (info != null) {
+                    "#${info.first}  X:%.2f Y:%.2f".format(info.second, info.third)
+                } else {
+                    "選択: なし"
+                }
+                handler.postDelayed(this, 100)
+            }
+        })
 
         return container
     }
