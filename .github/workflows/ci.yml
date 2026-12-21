@@ -43,24 +43,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ERROR_LOG=$(tail -300 build.log)
-          gh issue create \
-            --title "CI Build Error: ${{ github.sha }}" \
-            --body "## Build Failed
+          tail -200 build.log > error_tail.txt
+          cat > issue_body.md << 'ISSUEEOF'
+          ## Build Failed
 
           **Commit:** ${{ github.sha }}
           **Branch:** ${{ github.ref }}
           **Run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
-          <details>
-          <summary>Error Log (last 300 lines)</summary>
+          ### Error Log (last 200 lines)
 
-          \`\`\`
-          ${ERROR_LOG}
-          \`\`\`
+          ```
+          ISSUEEOF
+          cat error_tail.txt >> issue_body.md
+          echo '```' >> issue_body.md
 
-          </details>
-          " || echo "Failed to create issue"
+          gh issue create --title "CI Build Error: ${{ github.sha }}" --body-file issue_body.md || true
 
       - name: Upload Debug APK
         if: success()
