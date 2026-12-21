@@ -34,6 +34,7 @@ Thumbs.db
 *.ctxt
 .mtj.tmp/
 
-# Keystore (never commit)
+# Keystore (only ignore non-release keystores)
 *.jks
 *.keystore
+!keystore/ugoki2d-release.p12

@@ -34,27 +34,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Generate Release Keystore
-        run: |
-          keytool -genkeypair \
-            -v \
-            -keystore release-keystore.jks \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -alias ugoki2d \
-            -storepass ugoki2d_release \
-            -keypass ugoki2d_release \
-            -dname "CN=Ugoki2D, OU=Dev, O=Ugoki2D, L=Osaka, ST=Osaka, C=JP"
-          echo "Keystore generated at $(pwd)/release-keystore.jks"
-
       - name: Build Signed Release APK
-        env:
-          KEYSTORE_FILE: release-keystore.jks
-          KEYSTORE_PASSWORD: ugoki2d_release
-          KEY_ALIAS: ugoki2d
-          KEY_PASSWORD: ugoki2d_release
         run: |
+          echo "Using committed keystore: keystore/ugoki2d-release.p12"
           ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Report Build Error to Issue
