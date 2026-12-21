@@ -47,7 +47,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -x
-          tail -100 build.log > error_tail.txt
+          # Extract Kotlin compilation errors
+          grep -E "^e:|error:|Unresolved|FAILED|Compilation error" build.log > error_tail.txt || true
+          echo "---" >> error_tail.txt
+          tail -30 build.log >> error_tail.txt
           echo "--- Error log captured ---"
           cat error_tail.txt
 
