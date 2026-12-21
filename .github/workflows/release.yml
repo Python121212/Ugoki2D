@@ -52,7 +52,7 @@ jobs:
           KEYSTORE_PASSWORD: ugoki2d_release
           KEY_ALIAS: ugoki2d
           KEY_PASSWORD: ugoki2d_release
-        run: ./gradlew assembleRelease
+        run: ./gradlew assembleRelease --stacktrace 2>&1 | tail -300
 
       - name: Get version from tag
         id: version
