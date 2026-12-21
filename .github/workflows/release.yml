@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
 
     steps:
       - name: Checkout
@@ -33,35 +34,54 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build APK
-        shell: bash
+      - name: Generate Release Keystore
         run: |
-          set -o pipefail
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          keytool -genkeypair \
+            -v \
+            -keystore release-keystore.jks \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias ugoki2d \
+            -storepass ugoki2d_release \
+            -keypass ugoki2d_release \
+            -dname "CN=Ugoki2D, OU=Dev, O=Ugoki2D, L=Osaka, ST=Osaka, C=JP"
+          echo "Keystore generated at $(pwd)/release-keystore.jks"
+
+      - name: Build Signed Release APK
+        env:
+          KEYSTORE_FILE: release-keystore.jks
+          KEYSTORE_PASSWORD: ugoki2d_release
+          KEY_ALIAS: ugoki2d
+          KEY_PASSWORD: ugoki2d_release
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
 
       - name: Report Build Error to Issue
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ERROR_LOG=$(tail -300 build.log)
-          gh issue create \
-            --title "Release Build Error: ${{ github.sha }}" \
-            --body "## Release Build Failed
+          grep -E "^e:|error:|Unresolved|FAILED|Compilation error" build.log > error_tail.txt || true
+          echo "---" >> error_tail.txt
+          tail -30 build.log >> error_tail.txt
 
-          **Commit:** ${{ github.sha }}
-          **Tag:** ${{ github.ref }}
-          **Run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          echo "## Release Build Failed" > issue_body.md
+          echo "" >> issue_body.md
+          echo "Commit: ${{ github.sha }}" >> issue_body.md
+          echo "Tag: ${{ github.ref }}" >> issue_body.md
+          echo "" >> issue_body.md
+          echo '### Error Log' >> issue_body.md
+          echo '```' >> issue_body.md
+          cat error_tail.txt >> issue_body.md
+          echo '```' >> issue_body.md
 
-          <details>
-          <summary>Error Log (last 300 lines)</summary>
-
-          \`\`\`
-          ${ERROR_LOG}
-          \`\`\`
-
-          </details>
-          " || echo "Failed to create issue"
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "https://api.github.com/repos/${{ github.repository }}/issues" \
+            -d "$(jq -n --rawfile body issue_body.md '{title: "Release Build Error: ${{ github.sha }}", body: $body}')")
+          echo "API Response: $RESPONSE"
 
       - name: Get version from tag
         id: version
@@ -70,9 +90,9 @@ jobs:
       - name: Rename APK
         run: |
           VERSION=${{ steps.version.outputs.VERSION }}
-          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$APK_SRC" ]; then
-            echo "Debug APK not found at $APK_SRC, searching..."
+            echo "Release APK not found, searching..."
             find app/build -name "*.apk" -type f || true
             APK_SRC=$(find app/build -name "*.apk" -type f | head -1)
           fi
@@ -91,13 +111,12 @@ jobs:
           body: |
             ## Ugoki2D ${{ steps.version.outputs.VERSION }}
             
-            ### Phase 2 - メッシュ変形
-            - 三角ポリゴンメッシュ (GL_TRIANGLES, 10x10グリッド = 200三角形)
-            - 頂点のタップ選択＆ドラッグ移動でメッシュ変形
-            - 頂点ポイント表示 (シアン=通常, イエロー=選択中)
-            - フォトピッカーからの画像インポート→テクスチャ差し替え
-            - 編集モード・グリッド表示 ON/OFF 切替UI
-            - ワイヤーフレームオーバーレイ表示
+            ### 新機能
+            - パラメータシステム (10種) + スライダーUI
+            - キーフレームアニメーション + タイムライン
+            - メッシュ変形 + 画像インポート
+            - アプリ内テキスト日本語化
+            - リリース署名付きAPK
             
             ### インストール
             APKをダウンロードしてAndroid端末にインストールしてください。
