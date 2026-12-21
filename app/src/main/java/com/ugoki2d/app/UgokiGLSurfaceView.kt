@@ -6,27 +6,20 @@ import android.view.MotionEvent
 
 class UgokiGLSurfaceView(context: Context) : GLSurfaceView(context) {
 
-    private val renderer: UgokiGLRenderer
+    private val ugokiRenderer: UgokiGLRenderer
 
     init {
         setEGLContextClientVersion(2)
-        renderer = UgokiGLRenderer(context)
-        setRenderer(renderer)
+        ugokiRenderer = UgokiGLRenderer(context)
+        setRenderer(ugokiRenderer)
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = event.x / width
-        val y = event.y / height
+    fun getUgokiRenderer(): UgokiGLRenderer = ugokiRenderer
 
-        when (event.action) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                renderer.onTouch(x, y)
-            }
-            MotionEvent.ACTION_UP -> {
-                renderer.onTouchEnd(x, y)
-            }
-        }
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Pass raw screen coordinates and action to renderer
+        ugokiRenderer.onTouch(event.x, event.y, event.action)
         return true
     }
 }
