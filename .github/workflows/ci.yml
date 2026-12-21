@@ -33,7 +33,34 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace --warning-mode=all
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace --warning-mode=all 2>&1 | tee build.log
+
+      - name: Report Build Error to Issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ERROR_LOG=$(tail -300 build.log)
+          gh issue create \
+            --title "CI Build Error: ${{ github.sha }}" \
+            --body "## Build Failed
+
+          **Commit:** ${{ github.sha }}
+          **Branch:** ${{ github.ref }}
+          **Run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          <details>
+          <summary>Error Log (last 300 lines)</summary>
+
+          \`\`\`
+          ${ERROR_LOG}
+          \`\`\`
+
+          </details>
+          " || echo "Failed to create issue"
 
       - name: Upload Debug APK
         if: success()
