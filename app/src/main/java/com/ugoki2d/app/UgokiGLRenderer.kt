@@ -49,6 +49,10 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
     private var selectedVertex = -1
     private var editMode = true
     private var gridVisible = true
+    private var showMeshBounds = true
+
+    // Vertex displacement clamp
+    private val maxDisplacement = 1.5f  // Max distance from original position
 
     // Previous touch position for drag delta
     private var prevTouchX = 0f
@@ -184,17 +188,23 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             vertexBuffer = allocateFloatBuffer(displayVertices)
         }
 
-        // 1. Draw textured mesh
+        // 1. Draw mesh boundary (original mesh area)
+        if (editMode && showMeshBounds) {
+            drawMeshBounds()
+        }
+
+        // 2. Draw textured mesh
         drawMesh()
 
-        // 2. Draw grid wireframe
+        // 3. Draw grid wireframe
         if (gridVisible || editMode) {
             drawWireframe()
         }
 
-        // 3. Draw vertex points
+        // 4. Draw vertex points with selection highlight
         if (editMode) {
             drawVertexPoints()
+            drawSelectedVertexInfo()
         }
     }
 
@@ -342,9 +352,11 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
 
-        // Point size depends on screen density
-        val pointSize = 14f
-        GLES20.glUniform1f(sizeLoc, pointSize)
+        // Point size: larger for better visibility
+        val basePtSize = 8f
+        val selectedPtSize = 20f
+        // Use the base size; selected vertex gets drawn with the crosshair overlay
+        GLES20.glUniform1f(sizeLoc, basePtSize)
 
         val vertexCount = vertices.size / 3
         val colors = FloatArray(vertexCount * 4)
@@ -379,6 +391,106 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
         GLES20.glDisableVertexAttribArray(posLoc)
         GLES20.glDisableVertexAttribArray(colorLoc)
+    }
+
+    // ========================
+    // Mesh bounds & selection display
+    // ========================
+
+    private fun drawMeshBounds() {
+        GLES20.glUseProgram(lineProgram)
+        val posLoc = GLES20.glGetAttribLocation(lineProgram, "aPosition")
+        val mvpLoc = GLES20.glGetUniformLocation(lineProgram, "uMVPMatrix")
+        val colorLoc = GLES20.glGetUniformLocation(lineProgram, "uColor")
+
+        GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+        // Orange boundary color
+        GLES20.glUniform4f(colorLoc, 1.0f, 0.6f, 0.2f, 0.5f)
+
+        GLES20.glEnableVertexAttribArray(posLoc)
+
+        // Draw boundary from original vertices corners
+        val stride = gridCols + 1
+        val corners = intArrayOf(
+            0,                              // top-left
+            gridCols,                       // top-right
+            gridRows * stride + gridCols,   // bottom-right
+            gridRows * stride               // bottom-left
+        )
+
+        for (i in 0 until 4) {
+            val c0 = corners[i]
+            val c1 = corners[(i + 1) % 4]
+            val buf = allocateFloatBuffer(floatArrayOf(
+                originalVertices[c0 * 3], originalVertices[c0 * 3 + 1], originalVertices[c0 * 3 + 2],
+                originalVertices[c1 * 3], originalVertices[c1 * 3 + 1], originalVertices[c1 * 3 + 2]
+            ))
+            GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, 0, buf)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
+        }
+
+        GLES20.glDisableVertexAttribArray(posLoc)
+    }
+
+    /**
+     * Returns info about the currently selected vertex for UI display.
+     * Returns: (index, x, y) or null if nothing selected.
+     */
+    fun getSelectedVertexInfo(): Triple<Int, Float, Float>? {
+        if (selectedVertex < 0) return null
+        val i = selectedVertex * 3
+        return Triple(selectedVertex, vertices[i], vertices[i + 1])
+    }
+
+    private fun drawSelectedVertexInfo() {
+        if (selectedVertex < 0) return
+
+        // Draw a crosshair around the selected vertex
+        GLES20.glUseProgram(lineProgram)
+        val posLoc = GLES20.glGetAttribLocation(lineProgram, "aPosition")
+        val mvpLoc = GLES20.glGetUniformLocation(lineProgram, "uMVPMatrix")
+        val colorLoc = GLES20.glGetUniformLocation(lineProgram, "uColor")
+
+        GLES20.glUniformMatrix4fv(mvpLoc, 1, false, mvpMatrix, 0)
+        GLES20.glUniform4f(colorLoc, 1.0f, 1.0f, 0.0f, 0.8f)
+
+        GLES20.glEnableVertexAttribArray(posLoc)
+
+        val i = selectedVertex * 3
+        val x = vertices[i]
+        val y = vertices[i + 1]
+        val z = vertices[i + 2]
+        val size = 0.08f
+
+        // Horizontal line
+        val hBuf = allocateFloatBuffer(floatArrayOf(x - size, y, z, x + size, y, z))
+        GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, 0, hBuf)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
+
+        // Vertical line
+        val vBuf = allocateFloatBuffer(floatArrayOf(x, y - size, z, x, y + size, z))
+        GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, 0, vBuf)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
+
+        // Circle (approximation)
+        val segments = 16
+        val circleBuf = FloatArray(segments * 2 * 3)
+        val radius = 0.06f
+        for (s in 0 until segments) {
+            val a0 = (s.toFloat() / segments) * Math.PI * 2
+            val a1 = ((s + 1).toFloat() / segments) * Math.PI * 2
+            circleBuf[s * 6] = x + (Math.cos(a0) * radius).toFloat()
+            circleBuf[s * 6 + 1] = y + (Math.sin(a0) * radius).toFloat()
+            circleBuf[s * 6 + 2] = z
+            circleBuf[s * 6 + 3] = x + (Math.cos(a1) * radius).toFloat()
+            circleBuf[s * 6 + 4] = y + (Math.sin(a1) * radius).toFloat()
+            circleBuf[s * 6 + 5] = z
+        }
+        val cBuf = allocateFloatBuffer(circleBuf)
+        GLES20.glVertexAttribPointer(posLoc, 3, GLES20.GL_FLOAT, false, 0, cBuf)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, segments * 2)
+
+        GLES20.glDisableVertexAttribArray(posLoc)
     }
 
     // ========================
@@ -461,11 +573,10 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
      * @param action MotionEvent action
      */
     fun onTouch(screenX: Float, screenY: Float, action: Int) {
-        // Convert screen coords to world coords
-        // Screen (0,0)=top-left → world (-aspect, 1)=top-left
-        val aspect = screenWidth.toFloat() / screenHeight.toFloat()
-        val worldX = -aspect + (2f * aspect * screenX / screenWidth)
-        val worldY = 1f - (2f * screenY / screenHeight)
+        // Convert screen coords to world coords (inverse projection)
+        val aspect = if (screenHeight > 0) screenWidth.toFloat() / screenHeight.toFloat() else 1f
+        val worldX = aspect * (2f * screenX / screenWidth - 1f)
+        val worldY = 1f - 2f * screenY / screenHeight
 
         when (action) {
             android.view.MotionEvent.ACTION_DOWN -> {
@@ -473,7 +584,7 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
                 prevTouchY = worldY
 
                 if (editMode) {
-                    // Find nearest vertex
+                    // Lock selection on touch down — fixed until ACTION_UP
                     selectedVertex = findNearestVertex(worldX, worldY)
                     isDragging = selectedVertex >= 0
                 }
@@ -483,10 +594,24 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
                     val dx = worldX - prevTouchX
                     val dy = worldY - prevTouchY
 
-                    // Move selected vertex
-                    vertices[selectedVertex * 3] += dx
-                    vertices[selectedVertex * 3 + 1] += dy
-                    // z stays 0
+                    // Apply delta
+                    var newX = vertices[selectedVertex * 3] + dx
+                    var newY = vertices[selectedVertex * 3 + 1] + dy
+
+                    // Clamp displacement from original position
+                    val origX = originalVertices[selectedVertex * 3]
+                    val origY = originalVertices[selectedVertex * 3 + 1]
+                    val dispX = newX - origX
+                    val dispY = newY - origY
+                    val dispLen = Math.sqrt((dispX * dispX + dispY * dispY).toDouble()).toFloat()
+                    if (dispLen > maxDisplacement) {
+                        val scale = maxDisplacement / dispLen
+                        newX = origX + dispX * scale
+                        newY = origY + dispY * scale
+                    }
+
+                    vertices[selectedVertex * 3] = newX
+                    vertices[selectedVertex * 3 + 1] = newY
 
                     vertexBuffer = allocateFloatBuffer(vertices)
                 }
@@ -495,14 +620,26 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
             android.view.MotionEvent.ACTION_UP -> {
                 isDragging = false
+                // Keep selection visible (don't clear selectedVertex)
             }
         }
     }
 
+    /**
+     * Find nearest vertex using screen-space-adaptive hit radius.
+     * Selection index is locked once found (not changed during drag).
+     */
     private fun findNearestVertex(worldX: Float, worldY: Float): Int {
         val vertexCount = vertices.size / 3
+        // Adaptive hit radius: ~15% of the smaller screen dimension in world units
+        val hitRadius = if (screenWidth > 0 && screenHeight > 0) {
+            val aspect = screenWidth.toFloat() / screenHeight.toFloat()
+            (2f * aspect / (screenWidth / dpToPx(40).coerceAtLeast(1))).coerceIn(0.08f, 0.25f)
+        } else 0.15f
+        val hitRadiusSq = hitRadius * hitRadius
+
         var nearest = -1
-        var minDist = 0.15f * 0.15f // Squared threshold (0.15 world units)
+        var minDist = hitRadiusSq
 
         for (i in 0 until vertexCount) {
             val dx = vertices[i * 3] - worldX
@@ -514,6 +651,21 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             }
         }
         return nearest
+    }
+
+    private fun dpToPx(dp: Int): Int {
+        val density = context.resources.displayMetrics.density
+        return (dp * density).toInt()
+    }
+
+    /**
+     * Reset all vertex positions back to original.
+     */
+    fun resetMesh() {
+        originalVertices.copyInto(vertices)
+        vertexBuffer = allocateFloatBuffer(vertices)
+        selectedVertex = -1
+        isDragging = false
     }
 
     // ========================
