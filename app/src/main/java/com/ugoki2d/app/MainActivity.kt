@@ -19,7 +19,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var glSurfaceView: UgokiGLSurfaceView
-    private var renderer: UgokiGLRenderer? = null
+    private lateinit var renderer: UgokiGLRenderer
 
     companion object {
         private const val REQUEST_IMAGE_PICK = 1001
@@ -34,7 +34,7 @@ class MainActivity : Activity() {
 
         // OpenGL surface
         glSurfaceView = UgokiGLSurfaceView(this)
-        renderer = glSurfaceView.getRenderer() as? UgokiGLRenderer
+        renderer = glSurfaceView.getUgokiRenderer()
         rootLayout.addView(glSurfaceView)
 
         // Overlay UI
@@ -62,23 +62,17 @@ class MainActivity : Activity() {
 
         // Edit toggle
         val btnEdit = createToggleButton("✏️ 編集", true) { on ->
-            renderer?.setEditMode(on)
+            renderer.setEditMode(on)
         }
         fabContainer.addView(btnEdit)
         fabContainer.addView(spacer(dp(10)))
 
         // Grid toggle
         val btnGrid = createToggleButton("📐 グリッド", true) { on ->
-            renderer?.setGridVisible(on)
+            renderer.setGridVisible(on)
         }
         fabContainer.addView(btnGrid)
 
-        fabContainer.addView(
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT
-            ).apply { gravity = Gravity.BOTTOM or Gravity.END }
-        )
         val fabLp = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
@@ -207,7 +201,7 @@ class MainActivity : Activity() {
             contentResolver.openInputStream(uri)?.use { stream ->
                 val bitmap = android.graphics.BitmapFactory.decodeStream(stream)
                 if (bitmap != null) {
-                    renderer?.loadBitmapAsTexture(bitmap)
+                    renderer.loadBitmapAsTexture(bitmap)
                     bitmap.recycle()
                 }
             }

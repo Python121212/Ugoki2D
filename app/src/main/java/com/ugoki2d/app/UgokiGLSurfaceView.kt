@@ -15,7 +15,7 @@ class UgokiGLSurfaceView(context: Context) : GLSurfaceView(context) {
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun getRenderer(): UgokiGLRenderer = ugokiRenderer
+    fun getUgokiRenderer(): UgokiGLRenderer = ugokiRenderer
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // Pass raw screen coordinates and action to renderer
