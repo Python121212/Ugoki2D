@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ugoki2D" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/ugoki_primary</item>
+        <item name="colorPrimaryDark">@color/ugoki_primary_dark</item>
+        <item name="colorAccent">@color/ugoki_accent</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@color/ugoki_background</item>
+        <item name="android:navigationBarColor">@color/ugoki_background</item>
+    </style>
+</resources>
