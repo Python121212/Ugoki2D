@@ -22,9 +22,9 @@ class MainActivity : Activity() {
     private lateinit var glSurfaceView: UgokiGLSurfaceView
     private lateinit var renderer: UgokiGLRenderer
 
-    private lateinit var paramPanel: LinearLayout
-    private lateinit var editButtons: LinearLayout
-    private lateinit var timelinePanel: LinearLayout
+    private lateinit var paramPanel: View
+    private lateinit var editButtons: View
+    private lateinit var timelinePanel: View
     private lateinit var timeLabel: TextView
     private lateinit var timelineSeekBar: SeekBar
 
