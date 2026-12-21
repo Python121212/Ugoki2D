@@ -54,21 +54,21 @@ class MainActivity : Activity() {
         }
 
         // Image picker FAB
-        val btnImage = createRoundButton("📷 画像", Color.argb(230, 3, 218, 197)) {
+        val btnImage = createRoundButton("Image", Color.argb(230, 3, 218, 197)) {
             openImagePicker()
         }
         fabContainer.addView(btnImage)
         fabContainer.addView(spacer(dp(10)))
 
         // Edit toggle
-        val btnEdit = createToggleButton("✏️ 編集", true) { on ->
+        val btnEdit = createToggleButton("Edit", true) { on ->
             renderer.setEditMode(on)
         }
         fabContainer.addView(btnEdit)
         fabContainer.addView(spacer(dp(10)))
 
         // Grid toggle
-        val btnGrid = createToggleButton("📐 グリッド", true) { on ->
+        val btnGrid = createToggleButton("Grid", true) { on ->
             renderer.setGridVisible(on)
         }
         fabContainer.addView(btnGrid)

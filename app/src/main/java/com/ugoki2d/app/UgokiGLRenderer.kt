@@ -2,7 +2,6 @@ package com.ugoki2d.app
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
@@ -398,7 +397,7 @@ class UgokiGLRenderer(private val context: Context) : GLSurfaceView.Renderer {
             textAlign = android.graphics.Paint.Align.CENTER
             isAntiAlias = true
         }
-        canvas.drawText("📷 画像を選択してください", size / 2f, size / 2f + 30f, subPaint)
+        canvas.drawText("Select an image", size / 2f, size / 2f + 30f, subPaint)
 
         val id = uploadTexture(bitmap)
         bitmap.recycle()
