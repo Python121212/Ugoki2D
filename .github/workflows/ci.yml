@@ -33,22 +33,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        shell: bash
-        run: |
-          ./gradlew assembleDebug --stacktrace > build_output.txt 2>&1 || {
-            echo "Build failed! Last 100 lines:"
-            tail -100 build_output.txt
-            exit 1
-          }
-          echo "Build succeeded!"
-          tail -20 build_output.txt
-
-      - name: Upload Build Log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build_output.txt
+        run: ./gradlew assembleDebug --no-daemon --stacktrace --warning-mode=all
 
       - name: Upload Debug APK
         if: success()
