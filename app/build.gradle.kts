@@ -17,12 +17,14 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_FILE")
-            if (keystorePath != null) {
-                storeFile = rootProject.file(keystorePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+            // Use committed PKCS12 keystore for consistent signing
+            val ksFile = rootProject.file("keystore/ugoki2d-release.p12")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = "ugoki2d_release"
+                keyAlias = "ugoki2d"
+                keyPassword = "ugoki2d_release"
+                storeType = "PKCS12"
             }
         }
     }
@@ -35,9 +37,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val hasSigningConfig = System.getenv("KEYSTORE_FILE") != null
-                    && System.getenv("KEYSTORE_PASSWORD") != null
-            if (hasSigningConfig) {
+            val ksFile = rootProject.file("keystore/ugoki2d-release.p12")
+            if (ksFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
