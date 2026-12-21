@@ -60,7 +60,11 @@ jobs:
 
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/release/app-release.apk Ugoki2D-${{ steps.version.outputs.VERSION }}.apk
+          echo "Release output files:"
+          ls -la app/build/outputs/apk/release/
+          APK_FILE=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "Found APK: $APK_FILE"
+          cp "$APK_FILE" Ugoki2D-${{ steps.version.outputs.VERSION }}.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -70,11 +74,13 @@ jobs:
           body: |
             ## Ugoki2D ${{ steps.version.outputs.VERSION }}
             
-            ### Phase 1 - 基盤
-            - Android ネイティブプロジェクト構成
-            - OpenGL ES 2.0 描画エンジン
-            - メッシュ変形（タッチ操作）
-            - テクスチャ描画
+            ### Phase 2 - メッシュ変形
+            - 三角ポリゴンメッシュ (GL_TRIANGLES, 10x10グリッド = 200三角形)
+            - 頂点のタップ選択＆ドラッグ移動でメッシュ変形
+            - 頂点ポイント表示 (シアン=通常, イエロー=選択中)
+            - フォトピッカーからの画像インポート→テクスチャ差し替え
+            - 編集モード・グリッド表示 ON/OFF 切替UI
+            - ワイヤーフレームオーバーレイ表示
             
             ### インストール
             APKをダウンロードしてAndroid端末にインストールしてください。
