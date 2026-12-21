@@ -34,11 +34,34 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build APK
+        shell: bash
         run: |
-          ./gradlew assembleDebug --stacktrace
-          sync
-          echo "=== Build outputs ==="
-          find app/build/outputs -type f -name "*.apk" || true
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Report Build Error to Issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ERROR_LOG=$(tail -300 build.log)
+          gh issue create \
+            --title "Release Build Error: ${{ github.sha }}" \
+            --body "## Release Build Failed
+
+          **Commit:** ${{ github.sha }}
+          **Tag:** ${{ github.ref }}
+          **Run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          <details>
+          <summary>Error Log (last 300 lines)</summary>
+
+          \`\`\`
+          ${ERROR_LOG}
+          \`\`\`
+
+          </details>
+          " || echo "Failed to create issue"
 
       - name: Get version from tag
         id: version

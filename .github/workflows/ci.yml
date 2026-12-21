@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
 
     steps:
       - name: Checkout
@@ -33,9 +36,49 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace --info 2>&1 | tail -200
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace --warning-mode=all 2>&1 | tee build.log
+
+      - name: Report Build Error to Issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -x
+          # Extract Kotlin compilation errors
+          grep -E "^e:|error:|Unresolved|FAILED|Compilation error" build.log > error_tail.txt || true
+          echo "---" >> error_tail.txt
+          tail -30 build.log >> error_tail.txt
+          echo "--- Error log captured ---"
+          cat error_tail.txt
+
+          # Create issue body file
+          echo "## Build Failed" > issue_body.md
+          echo "" >> issue_body.md
+          echo "Commit: ${{ github.sha }}" >> issue_body.md
+          echo "Branch: ${{ github.ref }}" >> issue_body.md
+          echo "Run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" >> issue_body.md
+          echo "" >> issue_body.md
+          echo '### Error Log' >> issue_body.md
+          echo '```' >> issue_body.md
+          cat error_tail.txt >> issue_body.md
+          echo '```' >> issue_body.md
+
+          echo "--- Issue body ---"
+          cat issue_body.md
+
+          # Create issue via API
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "https://api.github.com/repos/${{ github.repository }}/issues" \
+            -d "$(jq -n --rawfile body issue_body.md '{title: "CI Build Error: ${{ github.sha }}", body: $body}')")
+          echo "API Response: $RESPONSE"
 
       - name: Upload Debug APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Ugoki2D-debug
