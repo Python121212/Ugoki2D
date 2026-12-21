@@ -211,7 +211,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        val btnImage = makeButton("画像", Color.argb(230, 3, 218, 197)) {
+        val btnImage = makeButton("画像", Color.argb(230, 3, 218, 197)) { _ ->
             openImagePicker()
         }
         container.addView(btnImage)
@@ -559,7 +559,7 @@ class MainActivity : Activity() {
     // UI helpers
     // ============================================================
 
-    private fun makeButton(label: String, color: Int, onClick: () -> Unit): View {
+    private fun makeButton(label: String, color: Int, onClick: (View) -> Unit): View {
         return TextView(this).apply {
             text = label
             setTextColor(Color.WHITE)
@@ -571,7 +571,7 @@ class MainActivity : Activity() {
                 setColor(color)
             }
             gravity = Gravity.CENTER
-            setOnClickListener { onClick() }
+            setOnClickListener { v -> onClick(v) }
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
